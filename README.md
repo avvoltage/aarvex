@@ -19,15 +19,14 @@ npm run preflight   # checks your settings and database and lists what is left b
 ## Database (PostgreSQL + Prisma 7)
 
 ```bash
-cp .env.example .env            # set DATABASE_URL (and optionally SEED_ADMIN_EMAIL)
+cp .env.example .env            # set DATABASE_URL (and optionally SEED_ADMIN_EMAIL, SEED_DEMO=1)
 npm install                     # also runs `prisma generate`
-npx prisma migrate dev --name init
-npx prisma migrate dev --create-only --name constraints   # paste prisma/constraints.sql into it, then:
-npx prisma migrate dev
-npm run db:seed
+npm run db:setup                # creates the tables, adds the safety rules, adds the starting data
 ```
 
-`prisma/constraints.sql` holds rules Prisma can't express (rating 1 to 5, non-negative stock, search indexes).
+On Vercel this happens automatically on every deploy (`npm run vercel-build`). To test the database code against a real PostgreSQL: `TEST_DATABASE_URL=postgresql://... npm run test:db`.
+
+`prisma/constraints.sql` holds rules Prisma can't express (rating 1 to 5, non-negative stock, search indexes) and is safe to run repeatedly.
 The seed creates roles and permissions, 7 categories with their spec attributes, 12 products with stock, delivery rules, and the `AARVEX10` coupon.
 Set `SEED_ADMIN_EMAIL` to create the first Super Admin.
 
