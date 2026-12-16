@@ -46,34 +46,25 @@ On your computer: **Node.js 20 or newer** and **Git**. Unzip the project, open a
    - the **direct** one: this is `DIRECT_URL`.
 3. In the project folder, copy `.env.example` to `.env` and fill in `DATABASE_URL` and `DIRECT_URL`.
 
-## A3. Create the tables
+## A3. Tables and starting data: automatic
 
-Run these once on your computer (they use the `.env` you just made):
+You don't run any commands for this. Every time Vercel deploys, the build step (`npm run vercel-build`) does four things in order:
 
-```bash
-npx prisma migrate dev --name init
-npx prisma migrate dev --create-only --name constraints
-```
+1. `prisma db push` creates or updates the tables to match the project. It stops (and the deploy fails, leaving your live site untouched) rather than delete data.
+2. `prisma db execute --file prisma/constraints.sql` adds safety rules (a rating can only be 1 to 5, stock can't go below zero) and search indexes. Safe to repeat.
+3. `tsx prisma/seed.ts` adds staff roles and permissions, the product categories with their spec fields, the delivery charges, and your Super Admin account. Safe to repeat.
+4. `next build` builds the site.
 
-Open the new `prisma/migrations/…_constraints/migration.sql`, paste the contents of `prisma/constraints.sql` into it, save, then:
+If something is wrong, the reason is in the Vercel build log, usually within the first screen of the "Running npm run vercel-build" part.
 
-```bash
-npx prisma migrate dev
-```
+**Add these variables in Vercel before deploying** (Settings, Environment Variables):
+- `DIRECT_URL`: the Neon **direct** address (the one without `-pooler`). Table changes need it.
+- `SEED_ADMIN_EMAIL`: the Google account that becomes your Super Admin, for example `you@gmail.com`.
+- `SEED_DEMO` = `1`: **test site only.** Adds 12 sample products and the `AARVEX10` test coupon. Leave it out for the live store.
 
-Commit the new `prisma/migrations` folder (`git add prisma/migrations && git commit -m "database migrations"`). Vercel applies these automatically on every deploy.
+## A4. Check it worked
 
-## A4. Fill in the starting data
-
-```bash
-SEED_ADMIN_EMAIL=you@gmail.com SEED_DEMO=1 npm run db:seed
-```
-
-(On Windows PowerShell: `$env:SEED_ADMIN_EMAIL="you@gmail.com"; $env:SEED_DEMO="1"; npm run db:seed`)
-
-- This creates staff roles and permissions, categories with their spec fields, and delivery charges.
-- `SEED_ADMIN_EMAIL` is the Google account that will become your Super Admin. Use the Gmail you will sign in with.
-- `SEED_DEMO=1` adds 12 sample products and the `AARVEX10` test coupon. **Leave it out for the live database.**
+Open `https://YOUR-PROJECT.vercel.app/api/health/ready`. It should say `"status":"ready"`. Then open the home page: with `SEED_DEMO=1` you will see sample products.
 
 ## A5. Google sign-in
 
@@ -95,7 +86,7 @@ Create a Cloudinary account. From the dashboard copy **Cloud name**, **API key**
 
 1. In Vercel choose **Add New, then Project**, import your GitHub repository.
 2. Open **Environment Variables** and add every value from the table below (for **Production** and **Preview**).
-3. Deploy. The build applies the database migrations (`prisma migrate deploy`) and then builds the site. The first deploy gives you an address like `https://aarvex-xyz.vercel.app`.
+3. Deploy. The build creates the tables and starting data (see A3) and then builds the site. The first deploy gives you an address like `https://aarvex-xyz.vercel.app`.
 4. Set `NEXT_PUBLIC_SITE_URL` to that exact address, then **redeploy** (values starting with `NEXT_PUBLIC_` are fixed at build time).
 5. Go back to A5 step 4 and add that address to Google.
 6. The site is hosted in Singapore (`vercel.json`), close to your database and customers.
@@ -105,7 +96,9 @@ Create a Cloudinary account. From the dashboard copy **Cloud name**, **API key**
 | Name | Value |
 | --- | --- |
 | `DATABASE_URL` | Neon **pooled** address |
-| `DIRECT_URL` | Neon **direct** address (used for migrations) |
+| `DIRECT_URL` | Neon **direct** address (used to create the tables) |
+| `SEED_ADMIN_EMAIL` | your Google email; becomes Super Admin |
+| `SEED_DEMO` | `1` on the test site only (sample products) |
 | `AUTH_SECRET` | 32+ random characters |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | from Google |
 | `NEXT_PUBLIC_SITE_URL` | the full `https://…` address, no trailing slash |
@@ -114,7 +107,7 @@ Create a Cloudinary account. From the dashboard copy **Cloud name**, **API key**
 | `ORDER_NOTIFY_EMAIL` | where new-order and payment alerts go (commas for several) |
 | `NEXT_PUBLIC_SUPPORT_PHONE`, `_EMAIL`, `_HOURS`, `NEXT_PUBLIC_STORE_ADDRESS` | shown on the Contact page |
 
-Do **not** add `SEED_ADMIN_EMAIL` or `SEED_DEMO` to Vercel; those are only for the seed command on your computer.
+Add `SEED_ADMIN_EMAIL` (and `SEED_DEMO=1` on the test site only), as explained in A3.
 
 ## A8. Order emails (optional during testing)
 
@@ -175,12 +168,12 @@ Add the domain under **Authorized domains** on the consent screen, add a privacy
 
 The simplest way to avoid test data: **create a fresh Neon database for production** and keep the test one for staging.
 
-1. Put the new database's addresses into `.env` and the Vercel variables (`DATABASE_URL`, `DIRECT_URL`).
-2. `npx prisma migrate deploy`
-3. `SEED_ADMIN_EMAIL=you@gmail.com npm run db:seed` (**without** `SEED_DEMO`)
-4. Deploy, sign in with Google, then in the admin: add payment numbers, check delivery charges, add real products with photos.
+1. In Vercel, change `DATABASE_URL` and `DIRECT_URL` to the new database's addresses.
+2. Make sure `SEED_ADMIN_EMAIL` is set and **`SEED_DEMO` is removed**.
+3. Redeploy. The tables and starting data are created automatically (see A3).
+4. Sign in with Google, then in the admin: add payment numbers, check delivery charges, add real products with photos.
 
-If you reuse the test database instead, archive every sample product and disable the `AARVEX10` coupon first. `npm run preflight` reminds you.
+If you reuse the test database instead, remove `SEED_DEMO`, then archive every sample product and disable the `AARVEX10` coupon. `npm run preflight` reminds you.
 
 ## B7. Check, then open
 
@@ -211,7 +204,7 @@ Fix everything it marks with a cross. Then complete `LAUNCH_CHECKLIST.md`.
 
 ## Updating the site
 
-Push to GitHub and Vercel deploys. Migrations run first; if one fails the deploy stops and the old version keeps running. Before any change that alters the database, take a backup. To undo a bad release, use Vercel's **Instant Rollback** to the previous deployment (this does not undo database changes).
+Push to GitHub and Vercel deploys. The database update runs first; if it fails the deploy stops and the old version keeps running. Before any change that alters the database, take a backup. To undo a bad release, use Vercel's **Instant Rollback** to the previous deployment (this does not undo database changes).
 
 ## Keys that leak
 
